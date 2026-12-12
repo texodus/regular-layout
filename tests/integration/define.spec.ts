@@ -100,3 +100,98 @@ test("the example page still works after defining again", async ({ page }) => {
 
 	expect(tabs).toStrictEqual(["AAA"]);
 });
+
+test("defines into a scoped registry, leaving the global registry empty", async ({
+	page,
+}) => {
+	await page.goto(BLANK);
+	test.skip(
+		await page.evaluate(() => {
+			try {
+				new CustomElementRegistry();
+				return false;
+			} catch {
+				return true;
+			}
+		}),
+	);
+
+	const before = await page.evaluate(async (tags) => {
+		const lib = await import("/.esbuild-serve/components.js" as string);
+		const registry = new CustomElementRegistry();
+		lib.defineCustomElements(registry);
+		const host = document.createElement("div");
+		host.style.cssText = "position:absolute;inset:0";
+		document.body.append(host);
+		const root = host.attachShadow({
+			mode: "open",
+			customElementRegistry: registry,
+		});
+
+		root.innerHTML = `
+			<regular-layout style="position:absolute;inset:0">
+				<regular-layout-frame name="AAA"></regular-layout-frame>
+				<regular-layout-frame name="BBB"></regular-layout-frame>
+			</regular-layout>`;
+
+		const layout = root.querySelector("regular-layout") as HTMLElement & {
+			restore(layout: unknown): Promise<void>;
+			save(): unknown;
+		};
+
+		await layout.restore({
+			type: "split-layout",
+			orientation: "horizontal",
+			sizes: [0.5, 0.5],
+			children: [
+				{ type: "tab-layout", tabs: ["AAA"] },
+				{ type: "tab-layout", tabs: ["BBB"] },
+			],
+		});
+
+		const frame = root.querySelector('regular-layout-frame[name="AAA"]');
+		const tab = frame?.shadowRoot?.querySelector("regular-layout-tab");
+		const rect = tab?.getBoundingClientRect();
+		const bounds = layout.getBoundingClientRect();
+		return {
+			global: tags.filter((tag) => customElements.get(tag)),
+			layout: layout instanceof lib.RegularLayout,
+			tab: tab instanceof lib.RegularLayoutTab,
+			from: rect && {
+				x: rect.left + rect.width / 2,
+				y: rect.top + rect.height / 2,
+			},
+			to: { x: bounds.right - 50, y: bounds.bottom - 20 },
+		};
+	}, TAGS);
+
+	expect(before.global).toStrictEqual([]);
+	expect(before.layout).toBe(true);
+	expect(before.tab).toBe(true);
+	expect(before.from).toBeDefined();
+	if (before.from) {
+		await page.mouse.move(before.from.x, before.from.y);
+		await page.mouse.down();
+		await page.mouse.move(before.to.x, before.to.y, { steps: 5 });
+		await page.mouse.up();
+	}
+
+	const after = await page.evaluate(async () => {
+		const root = document.body.lastElementChild?.shadowRoot;
+		const layout = root?.querySelector("regular-layout") as unknown as {
+			save(): unknown;
+		};
+
+		await new Promise((resolve) => requestAnimationFrame(resolve));
+		return layout.save();
+	});
+
+	expect(after).toMatchObject({
+		type: "split-layout",
+		orientation: "vertical",
+		children: [
+			{ type: "tab-layout", tabs: ["BBB"] },
+			{ type: "tab-layout", tabs: ["AAA"] },
+		],
+	});
+});

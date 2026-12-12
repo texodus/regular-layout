@@ -99,7 +99,14 @@ export class RegularLayoutFrame extends HTMLElement {
 		this._container_sheet ??= new CSSStyleSheet();
 		this._container_sheet.replaceSync(CSS);
 		this._tab_sheet ??= new CSSStyleSheet();
-		this._shadowRoot ??= this.attachShadow({ mode: "open" });
+		const { customElementRegistry } = this as Element & {
+			customElementRegistry?: CustomElementRegistry | null;
+		};
+
+		this._shadowRoot ??= this.attachShadow({
+			mode: "open",
+			customElementRegistry: customElementRegistry ?? undefined,
+		});
 		this._shadowRoot.adoptedStyleSheets = [
 			this._container_sheet,
 			this._tab_sheet,
