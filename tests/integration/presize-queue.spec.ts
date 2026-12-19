@@ -17,6 +17,7 @@
 import { expect, test } from "../helpers/coverage.ts";
 import { setupLayout } from "../helpers/integration.ts";
 import { LAYOUTS } from "../helpers/fixtures.ts";
+import type { Layout } from "../../dist/index.js";
 
 const panelDisplay = (page: import("@playwright/test").Page, name: string) =>
 	page.evaluate((name) => {
@@ -114,8 +115,8 @@ test("queued commits share one presize, each emits an update, and promises wait 
 		});
 
 		layout?.addEventListener("regular-layout-update", (e) => {
-			const detail = (e as CustomEvent).detail as { tabs: string[] };
-			log.push(`update-${detail.tabs[0]}`);
+			const layout = e.detail.layout as { tabs: string[] };
+			log.push(`update-${layout.tabs[0]}`);
 		});
 
 		const p0 = layout
@@ -171,6 +172,82 @@ test("restoreSync supersedes a parked commit", async ({ page }) => {
 	});
 
 	expect(result).toStrictEqual(["DDD"]);
+});
+
+test("restoreSync from an update listener discards the rest of the batch", async ({
+	page,
+}) => {
+	await setupLayout(page, LAYOUTS.SINGLE_AAA);
+	const result = await page.evaluate(async (replacement) => {
+		const layout = document.querySelector("regular-layout");
+		let gate = true;
+		layout?.addEventListener("regular-layout-before-resize", (e) => {
+			if (gate) {
+				gate = false;
+				e.preventDefault();
+			}
+		});
+
+		const updates: string[][] = [];
+		const parked = layout?.insertPanel("BBB", [1]);
+		const queued = [
+			layout?.insertPanel("CCC", [2]),
+			layout?.insertPanel("EEE", [3]),
+		];
+
+		await new Promise((r) => setTimeout(r, 20));
+		layout?.addEventListener("regular-layout-update", (e) => {
+			updates.push(JSON.stringify(e.detail.layout).match(/[A-Z]{3}/g) ?? []);
+			if (updates.length === 2) {
+				layout.restoreSync(replacement as Layout);
+			}
+		});
+
+		layout?.resumeResize();
+		await Promise.all([parked, ...queued]);
+		return {
+			updates,
+			panels: ["AAA", "BBB", "CCC", "DDD", "EEE"].filter((name) =>
+				layout?.getPanel(name),
+			),
+		};
+	}, LAYOUTS.SINGLE_DDD);
+
+	// BBB lands alone (the parked batch); CCC and EEE then drain as one batch.
+	// The listener's `restoreSync` on CCC supersedes EEE, which must not run
+	// and overwrite it.
+	expect(result.updates).toStrictEqual([
+		["AAA", "BBB"],
+		["AAA", "BBB", "CCC"],
+		["DDD"],
+	]);
+	expect(result.panels).toStrictEqual(["DDD"]);
+});
+
+test("cancelPending resolves a parked commit before resumeResize", async ({
+	page,
+}) => {
+	await setupLayout(page, LAYOUTS.SINGLE_AAA);
+	const resolved = await page.evaluate(async () => {
+		const layout = document.querySelector("regular-layout");
+		layout?.addEventListener("regular-layout-before-resize", (e) => {
+			e.preventDefault();
+		});
+
+		let done = false;
+		void layout?.insertPanel("BBB", [1]).then(() => {
+			done = true;
+		});
+
+		await new Promise((r) => setTimeout(r, 20));
+		layout?.restoreSync({ type: "tab-layout", tabs: ["DDD"] });
+		await new Promise((r) => setTimeout(r, 0));
+		const before_resume = done;
+		layout?.resumeResize();
+		return before_resume;
+	});
+
+	expect(resolved).toBe(true);
 });
 
 test("mutations build on the in-flight tree, not the committed one", async ({

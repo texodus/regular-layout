@@ -27,10 +27,11 @@ import type {
 	LayoutDivider,
 	TabLayout,
 	OverlayMode,
-	LayoutChangeSource,
-	LayoutChangeDetail,
+	LayoutUpdateSource,
+	LayoutUpdateDetail,
 	Orientation,
 	LayoutPathTraversal,
+	LayoutMeasurement,
 	ViewWindow,
 } from "./core/types.ts";
 
@@ -294,13 +295,13 @@ export class RegularLayout extends HTMLElement {
 	 * Removes a panel from the layout by name.
 	 *
 	 * @param name - Name of the panel to remove
-	 * @param options.source - The origin reported by the `<prefix>-change`
+	 * @param options.source - The origin reported by the `<prefix>-update`
 	 *     event. Defaults to `"api"`; pass `"user"` when removing on behalf of
 	 *     a user gesture (as `<regular-layout-tab>`'s close button does).
 	 */
 	removePanel = async (
 		name: string,
-		{ source = "api" }: { source?: LayoutChangeSource } = {},
+		{ source = "api" }: { source?: LayoutUpdateSource } = {},
 	) => {
 		await this.commit(flatten(remove_child(this._intended, name)), source);
 	};
@@ -313,17 +314,17 @@ export class RegularLayout extends HTMLElement {
 	 * The event fires whenever a tab is selected - including re-selecting the
 	 * already-active tab, or selecting the sole tab of a single-element stack -
 	 * so consumers can always map a tab interaction to an "active panel". When
-	 * the selection actually changes, a `<prefix>-change` event is dispatched
-	 * first, then a `<prefix>-update` event once the change is applied.
+	 * the selection actually changes, a `<prefix>-update` event is also
+	 * dispatched once the change is applied.
 	 *
 	 * @param name - The name of the panel to select.
-	 * @param options.source - The origin reported by the `<prefix>-change`
+	 * @param options.source - The origin reported by the `<prefix>-update`
 	 *     event. Defaults to `"api"`; pass `"user"` when selecting on behalf of
 	 *     a user gesture (as `<regular-layout-tab>` does).
 	 */
 	select = async (
 		name: string,
-		{ source = "api" }: { source?: LayoutChangeSource } = {},
+		{ source = "api" }: { source?: LayoutUpdateSource } = {},
 	) => {
 		const layout = structuredClone(this._intended);
 		const tab_panel = this.getPanel(name, layout);
@@ -445,18 +446,12 @@ export class RegularLayout extends HTMLElement {
 		this._presizeQueue.cancelPending();
 		const panel = !_is_flattened ? flatten(layout) : layout;
 		this._intended = panel;
-		if (!this.dispatch_change(panel, "api")) {
-			return;
-		}
-
 		this._dimensions = undefined;
 		this._maximized = undefined;
 		this._panel = panel;
 		const css = create_css_grid_layout(this._panel, undefined, this._physics);
 		this._stylesheet.replaceSync(css);
-		const event_name = `${this._physics.CUSTOM_EVENT_NAME_PREFIX}-update`;
-		const event = new CustomEvent<Layout>(event_name, { detail: this._panel });
-		this.dispatchEvent(event);
+		this.dispatch_applied("api");
 	};
 
 	/**
@@ -487,35 +482,25 @@ export class RegularLayout extends HTMLElement {
 	 * Makes `panel` the intended layout tree and applies it once any
 	 * `before-resize` gate allows.
 	 */
-	private commit = async (panel: Layout, source?: LayoutChangeSource) => {
+	private commit = async (
+		panel: Layout,
+		source: LayoutUpdateSource | null = null,
+	) => {
 		this._intended = panel;
-		if (source !== undefined && !this.dispatch_change(panel, source)) {
-			return;
-		}
-
 		await this._presizeQueue.run(panel, () => {
 			this._maximized = undefined;
 			this._panel = panel;
 			const css = create_css_grid_layout(this._panel, undefined, this._physics);
 			this._stylesheet.replaceSync(css);
-			const event_name = `${this._physics.CUSTOM_EVENT_NAME_PREFIX}-update`;
-			const event = new CustomEvent<Layout>(event_name, {
-				detail: this._panel,
-			});
-
-			this.dispatchEvent(event);
+			this.dispatch_applied(source);
 		});
 	};
 
-	/**
-	 * Dispatches `<prefix>-change` for `panel`, which must already be
-	 * `_intended`.
-	 */
-	private dispatch_change(panel: Layout, source: LayoutChangeSource) {
-		const event_name = `${this._physics.CUSTOM_EVENT_NAME_PREFIX}-change`;
-		const detail: LayoutChangeDetail = { layout: panel, source };
+	/** Dispatches `<prefix>-update` for the just-applied `_panel`. */
+	private dispatch_applied(source: LayoutUpdateSource | null) {
+		const event_name = `${this._physics.CUSTOM_EVENT_NAME_PREFIX}-update`;
+		const detail: LayoutUpdateDetail = { layout: this._panel, source };
 		this.dispatchEvent(new CustomEvent(event_name, { detail }));
-		return this._intended === panel;
 	}
 
 	/**
@@ -610,34 +595,48 @@ export class RegularLayout extends HTMLElement {
 
 	/**
 	 * Converts a {@link ViewWindow} (normalized 0–1 coordinates) to a
-	 * `DOMRect` in screen pixels, accounting for padding and optionally
-	 * CSS `gap` and child `margin`.
+	 * `DOMRect` in screen pixels, accounting for padding and optionally the
+	 * `child`'s `margin`.
+	 *
+	 * Measures the host on every call, so the result is always current. To
+	 * convert many windows while writing to the DOM in between (e.g. sizing
+	 * each panel as it is measured), take one {@link measure} snapshot and
+	 * convert against it instead, so the writes don't force a layout per
+	 * call.
 	 *
 	 * @param window - The view window to convert.
+	 * @param child - A panel whose `margin` to subtract.
 	 * @returns A `DOMRect` representing the window in screen coordinates.
 	 */
-	realCoordinates = (window: ViewWindow, child?: HTMLElement): DOMRect => {
-		if (!this._dimensions) {
-			this._dimensions = {
-				box: this.getBoundingClientRect(),
-				style: getComputedStyle(this),
-			};
-		}
+	realCoordinates = (window: ViewWindow, child?: HTMLElement): DOMRect =>
+		this.measure().realCoordinates(window, child);
 
-		const box = this._dimensions.box;
-		const style = this._dimensions.style;
-		let childStyle: CSSStyleDeclaration | undefined;
-		if (child) {
-			childStyle = getComputedStyle(child);
-		}
+	/**
+	 * Measures the host's bounds and padding now and returns them as a
+	 * snapshot that never updates. The caller decides how long it stays
+	 * valid.
+	 *
+	 * @returns A {@link LayoutMeasurement} of the host as it is now.
+	 */
+	measure = (): LayoutMeasurement => {
+		const box = this.getBoundingClientRect();
+		const { paddingLeft, paddingTop, paddingRight, paddingBottom } =
+			getComputedStyle(this);
 
-		const local = viewWindowToLocalRect(window, box, style, childStyle);
-		return new DOMRect(
-			box.left + local.x,
-			box.top + local.y,
-			local.width,
-			local.height,
-		);
+		const padding = { paddingLeft, paddingTop, paddingRight, paddingBottom };
+		return {
+			box,
+			realCoordinates: (window, child) => {
+				const margin = child ? getComputedStyle(child) : undefined;
+				const local = viewWindowToLocalRect(window, box, padding, margin);
+				return new DOMRect(
+					box.left + local.x,
+					box.top + local.y,
+					local.width,
+					local.height,
+				);
+			},
+		};
 	};
 
 	/**

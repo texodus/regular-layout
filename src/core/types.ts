@@ -119,17 +119,39 @@ export interface PresizeDetail {
  * element itself (a divider drag or reset, a drag-and-drop, a tab close or
  * select), `"api"` for a programmatic call.
  */
-export type LayoutChangeSource = "user" | "api";
+export type LayoutUpdateSource = "user" | "api";
 
 /**
- * The detail payload of the `regular-layout-change` event.
+ * The detail payload of the `regular-layout-update` event.
  */
-export interface LayoutChangeDetail {
-	/** The newly requested layout tree. */
+export interface LayoutUpdateDetail {
+	/** The layout tree just applied, which `save()` now returns. */
 	layout: Layout;
 
-	/** Where the change came from. */
-	source: LayoutChangeSource;
+	/**
+	 * Where the tree came from, or `null` when nothing changed: a re-apply of
+	 * the current tree that discards a preview (a cancelled or target-less
+	 * panel drag, a divider click without a drag, a cancelled divider drag).
+	 */
+	source: LayoutUpdateSource | null;
+}
+
+/**
+ * A snapshot of a `<regular-layout>`'s bounds, taken by
+ * `RegularLayout.measure()`. It never updates: once the host moves or
+ * resizes, take a new one.
+ */
+export interface LayoutMeasurement {
+	/** The host's border box when it was measured. */
+	box: DOMRect;
+
+	/**
+	 * Converts a {@link ViewWindow} to a `DOMRect` in screen pixels against
+	 * this snapshot, accounting for padding and optionally the `child`'s
+	 * `margin`. Never measures the host, so a caller may interleave DOM writes
+	 * without forcing a layout.
+	 */
+	realCoordinates(window: ViewWindow, child?: HTMLElement): DOMRect;
 }
 
 /**

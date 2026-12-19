@@ -9,8 +9,11 @@
 // ┃  *  [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). *  ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-import type { LayoutPath } from "./core/types.ts";
-import type { RegularLayoutEvent } from "./extensions.ts";
+import type { Layout, LayoutPath } from "./core/types.ts";
+import type {
+	RegularLayoutPreviewEvent,
+	RegularLayoutUpdateEvent,
+} from "./extensions.ts";
 import type { RegularLayout } from "./regular-layout.ts";
 import type { RegularLayoutTab } from "./regular-layout-tab.ts";
 
@@ -124,11 +127,8 @@ export class RegularLayoutFrame extends HTMLElement {
 		this.addEventListener("pointerup", this.onPointerUp);
 		this.addEventListener("pointercancel", this.onPointerCancel);
 		this.addEventListener("lostpointercapture", this.onPointerCancel);
-		this._layout.addEventListener("regular-layout-update", this.drawTabs);
-		this._layout.addEventListener(
-			"regular-layout-before-update",
-			this.drawTabs,
-		);
+		this._layout.addEventListener("regular-layout-update", this.onUpdate);
+		this._layout.addEventListener("regular-layout-preview", this.onPreview);
 	}
 
 	/**
@@ -140,11 +140,8 @@ export class RegularLayoutFrame extends HTMLElement {
 		this.removeEventListener("pointerup", this.onPointerUp);
 		this.removeEventListener("pointercancel", this.onPointerCancel);
 		this.removeEventListener("lostpointercapture", this.onPointerCancel);
-		this._layout.removeEventListener("regular-layout-update", this.drawTabs);
-		this._layout.removeEventListener(
-			"regular-layout-before-update",
-			this.drawTabs,
-		);
+		this._layout.removeEventListener("regular-layout-update", this.onUpdate);
+		this._layout.removeEventListener("regular-layout-preview", this.onPreview);
 	}
 
 	private onPointerDown = (event: PointerEvent): void => {
@@ -211,14 +208,22 @@ export class RegularLayoutFrame extends HTMLElement {
 		}
 	};
 
-	private drawTabs = (event: RegularLayoutEvent) => {
+	private onUpdate = (event: RegularLayoutUpdateEvent) => {
+		this.drawTabs(event.detail.layout);
+	};
+
+	private onPreview = (event: RegularLayoutPreviewEvent) => {
+		this.drawTabs(event.detail);
+	};
+
+	private drawTabs = (layout: Layout) => {
 		const attr = this._layout.savePhysics().CHILD_ATTRIBUTE_NAME;
 		const slot = this.getAttribute(attr);
 		if (!slot) {
 			return;
 		}
 
-		let tab_panel = this._layout.getPanel(slot, event.detail);
+		let tab_panel = this._layout.getPanel(slot, layout);
 		if (!tab_panel) {
 			tab_panel = { type: "tab-layout", tabs: [slot], selected: 0 };
 		}

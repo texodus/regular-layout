@@ -37,14 +37,14 @@ type Entry = {
  * the suspended update lands, the whole queue is drained as one batch: a
  * single `resize-before` is dispatched for the batch's final geometry (the
  * last entry's `layout`), then every entry's `fn` runs in order. Each
- * {@link run} promise resolves only once its own `fn` has run (or was
- * discarded by {@link cancelPending}).
+ * {@link run} promise resolves once its own `fn` has run, or as soon as it is
+ * discarded by {@link cancelPending}.
  */
 export class PresizeQueue {
 	#resizing = false;
 	#queued: Entry[] = [];
+	#batch: Entry[] = [];
 	#pending: (() => void) | null = null;
-	#generation = 0;
 
 	constructor(
 		private _target: EventTarget,
@@ -70,16 +70,17 @@ export class PresizeQueue {
 	}
 
 	/**
-	 * Discards every queued update and the suspended one, if any, resolving
-	 * their {@link run} promises without running their `fn`. A suspended
-	 * transition still waits for {@link resume}, so a consumer mid-presize is
-	 * never resumed out from under it, but its `fn` is skipped when it lands.
+	 * Discards every update that has not run yet - queued, suspended, or
+	 * later in the batch being drained (when called from inside an `fn`) -
+	 * resolving their {@link run} promises immediately without running their
+	 * `fn`. A suspended transition still waits for {@link resume}, so a
+	 * consumer mid-presize is never resumed out from under it.
 	 */
 	cancelPending(): void {
-		this.#generation++;
-		const queued = this.#queued;
+		const entries = [...this.#batch, ...this.#queued];
+		this.#batch = [];
 		this.#queued = [];
-		for (const entry of queued) {
+		for (const entry of entries) {
 			entry.resolve();
 		}
 	}
@@ -88,27 +89,28 @@ export class PresizeQueue {
 		this.#resizing = true;
 		try {
 			while (this.#queued.length > 0) {
-				const batch = this.#queued;
+				this.#batch = this.#queued;
 				this.#queued = [];
-				const generation = this.#generation;
-				const last = batch[batch.length - 1];
+				const last = this.#batch[this.#batch.length - 1];
 				if (!this.#dispatch(last.layout, last.overlay)) {
 					await new Promise<void>((resolve) => {
 						this.#pending = resolve;
 					});
 				}
 
-				const cancelled = generation !== this.#generation;
-				for (const entry of batch) {
+				// Taken one at a time, so a `cancelPending()` from inside an
+				// `fn` (e.g. a listener calling `restoreSync()`) discards the
+				// entries after it.
+				let entry = this.#batch.shift();
+				while (entry) {
 					try {
-						if (!cancelled) {
-							entry.fn();
-						}
-
+						entry.fn();
 						entry.resolve();
 					} catch (error) {
 						entry.reject(error);
 					}
+
+					entry = this.#batch.shift();
 				}
 			}
 		} finally {

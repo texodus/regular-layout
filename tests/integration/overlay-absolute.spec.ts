@@ -43,7 +43,7 @@ test("should apply overlay class to dragged panel in absolute mode", async ({
 	expect(panel).toHaveClass("overlay");
 });
 
-test("should dispatch regular-layout-update event in absolute mode", async ({
+test("should dispatch regular-layout-preview event in absolute mode", async ({
 	page,
 }) => {
 	await setupLayout(page, LAYOUTS.TWO_HORIZONTAL_EQUAL);
@@ -55,7 +55,7 @@ test("should dispatch regular-layout-update event in absolute mode", async ({
 			return new Promise<boolean>((resolve) => {
 				const layout = document.querySelector("regular-layout");
 				layout?.addEventListener(
-					"regular-layout-before-update",
+					"regular-layout-preview",
 					() => {
 						resolve(true);
 					},

@@ -169,25 +169,32 @@ complete theme for `<regular-layout>` and `regular-layout-frame>`.
 
 | Event | Detail | Cancelable | Description |
 |-------|--------|------------|-------------|
-| `regular-layout-before-resize` | `{ calculatePresizePaths() }` | Yes | Fired before any layout change. Cancel to suspend until `resumeResize()`. |
-| `regular-layout-change` | `{ layout, source }` | No | Fired synchronously when a new layout tree is requested, before `regular-layout-before-resize`. `source` is `"user"` for divider drags/resets, drag-and-drop and tab close/select, `"api"` for programmatic calls. |
-| `regular-layout-update` | `Layout` | No | Fired after layout state is updated. |
+| `regular-layout-before-resize` | `{ calculatePresizePaths(), overlay }` | Yes | Fired before panel geometry changes, including drag previews and `maximize()`/`minimize()`. Cancel to suspend the change until `resumeResize()`. |
+| `regular-layout-update` | `{ layout, source }` | No | Fired when a layout tree is applied. `layout` is the applied tree, equal to `save()`. |
+| `regular-layout-preview` | `Layout` | No | Fired on each pointer move of a panel drag, with the tree the drop would produce. Transient: nothing is applied until the drag ends. |
+| `regular-layout-select` | `{ name }` | No | Fired whenever a tab is selected, including the already-selected one. |
+
+`regular-layout-update` may fire later than the tree was requested (behind a
+suspended `regular-layout-before-resize`). Updates queued meanwhile each fire
+once, in order, when they land; updates superseded by `restoreSync()` before
+they land never fire. `source` says where the tree came from:
+
+- `"user"`: a gesture through the element - a drop, the end of a divider drag,
+  a divider double-click, or a `<regular-layout-tab>` click or close.
+- `"api"`: a method call - `restore()`, `restoreSync()`, `insertPanel()`,
+  `removePanel()`, `select()` or `clear()`. `removePanel()` and `select()`
+  accept `{ source: "user" }` when called on behalf of a user gesture.
+- `null`: nothing changed. The current tree is re-applied to discard a preview,
+  after a cancelled or target-less panel drag, a cancelled divider drag, or a
+  click on a divider without a drag.
+
+Divider drag previews and `maximize()`/`minimize()` change only what is
+displayed, so they fire no `regular-layout-update`.
 
 ```javascript
 layout.addEventListener("regular-layout-update", (event) => {
-    console.log("New layout:", event.detail);
-});
-```
-
-`regular-layout-update` fires when a tree is _applied_, which may be later than
-it was requested (behind a suspended `regular-layout-before-resize`), and once
-per queued update. To mirror user edits into an external model, listen to
-`regular-layout-change` instead, which always carries the newest requested tree:
-
-```javascript
-layout.addEventListener("regular-layout-change", (event) => {
     if (event.detail.source === "user") {
-        model.setLayout(event.detail.layout);
+        localStorage.setItem("layout", JSON.stringify(event.detail.layout));
     }
 });
 ```
