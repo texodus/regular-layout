@@ -92,7 +92,7 @@ async function recordPointerEvents(page: Page, name: string) {
 
 		document
 			.querySelector("regular-layout")
-			?.addEventListener("regular-layout-before-update", () => {
+			?.addEventListener("regular-layout-preview", () => {
 				log.push("preview");
 			});
 	}, name);

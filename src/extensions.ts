@@ -13,7 +13,7 @@ import type { RegularLayout } from "./regular-layout.ts";
 import type { RegularLayoutFrame } from "./regular-layout-frame.ts";
 import type {
 	Layout,
-	LayoutChangeDetail,
+	LayoutUpdateDetail,
 	PresizeDetail,
 } from "./core/types.ts";
 import type { RegularLayoutTab } from "./regular-layout-tab.ts";
@@ -50,19 +50,13 @@ declare global {
 	interface HTMLElement {
 		addEventListener(
 			name: "regular-layout-update",
-			cb: (e: RegularLayoutEvent) => void,
+			cb: (e: RegularLayoutUpdateEvent) => void,
 			options?: { signal: AbortSignal },
 		): void;
 
 		addEventListener(
-			name: "regular-layout-change",
-			cb: (e: RegularLayoutChangeEvent) => void,
-			options?: { signal: AbortSignal },
-		): void;
-
-		addEventListener(
-			name: "regular-layout-before-update",
-			cb: (e: RegularLayoutEvent) => void,
+			name: "regular-layout-preview",
+			cb: (e: RegularLayoutPreviewEvent) => void,
 			options?: { signal: AbortSignal },
 		): void;
 
@@ -80,17 +74,12 @@ declare global {
 
 		removeEventListener(
 			name: "regular-layout-update",
-			cb: (e: RegularLayoutEvent) => void,
+			cb: (e: RegularLayoutUpdateEvent) => void,
 		): void;
 
 		removeEventListener(
-			name: "regular-layout-change",
-			cb: (e: RegularLayoutChangeEvent) => void,
-		): void;
-
-		removeEventListener(
-			name: "regular-layout-before-update",
-			cb: (e: RegularLayoutEvent) => void,
+			name: "regular-layout-preview",
+			cb: (e: RegularLayoutPreviewEvent) => void,
 		): void;
 
 		removeEventListener(
@@ -105,7 +94,7 @@ declare global {
 	}
 }
 
-export type RegularLayoutEvent = CustomEvent<Layout>;
-export type RegularLayoutChangeEvent = CustomEvent<LayoutChangeDetail>;
+export type RegularLayoutUpdateEvent = CustomEvent<LayoutUpdateDetail>;
+export type RegularLayoutPreviewEvent = CustomEvent<Layout>;
 export type RegularLayoutPresizeEvent = CustomEvent<PresizeDetail>;
 export type RegularLayoutSelectEvent = CustomEvent<{ name: string }>;

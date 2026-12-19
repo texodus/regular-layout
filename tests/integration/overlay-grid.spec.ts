@@ -43,7 +43,7 @@ test("should update CSS with grid preview in grid mode", async ({ page }) => {
 	expect(cssRules).toBe(3);
 });
 
-test("should dispatch regular-layout-update event in grid mode", async ({
+test("should dispatch regular-layout-preview event in grid mode", async ({
 	page,
 }) => {
 	await setupLayout(page, LAYOUTS.TWO_HORIZONTAL_EQUAL);
@@ -55,7 +55,7 @@ test("should dispatch regular-layout-update event in grid mode", async ({
 			return new Promise<boolean>((resolve) => {
 				const layout = document.querySelector("regular-layout");
 				layout?.addEventListener(
-					"regular-layout-before-update",
+					"regular-layout-preview",
 					() => {
 						resolve(true);
 					},

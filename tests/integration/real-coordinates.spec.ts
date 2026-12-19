@@ -142,3 +142,79 @@ test("realCoordinates refreshes stale bounds after the host resizes", async ({
 	// biome-ignore lint/style/noNonNullAssertion: playwright expectation
 	expect(result!.beforeHeight - result!.afterHeight).toBeCloseTo(150, 0);
 });
+
+test("realCoordinates reads live bounds after a resize reverted within one task", async ({
+	page,
+}) => {
+	await setupLayout(page, LAYOUTS.TWO_HORIZONTAL_EQUAL);
+
+	const result = await page.evaluate(() => {
+		const layout = document.querySelector("regular-layout");
+		if (!layout) return null;
+		const full = { col_start: 0, col_end: 1, row_start: 0, row_end: 1 };
+		const before = layout.realCoordinates(full);
+
+		// No `ResizeObserver` callback can fire between these reads.
+		layout.style.bottom = "150px";
+		const during = layout.realCoordinates(full);
+		layout.style.bottom = "";
+		const after = layout.realCoordinates(full);
+		return {
+			beforeHeight: before.height,
+			duringHeight: during.height,
+			afterHeight: after.height,
+		};
+	});
+
+	expect(result).not.toBeNull();
+	// biome-ignore lint/style/noNonNullAssertion: playwright expectation
+	expect(result!.beforeHeight - result!.duringHeight).toBeCloseTo(150, 0);
+	// biome-ignore lint/style/noNonNullAssertion: playwright expectation
+	expect(result!.afterHeight).toBeCloseTo(result!.beforeHeight, 0);
+});
+
+test("measure snapshots the host once and never updates", async ({ page }) => {
+	await setupLayout(page, LAYOUTS.TWO_HORIZONTAL_EQUAL);
+
+	const result = await page.evaluate(() => {
+		const layout = document.querySelector("regular-layout");
+		if (!layout) return null;
+		let measures = 0;
+		const measure = layout.getBoundingClientRect.bind(layout);
+		layout.getBoundingClientRect = () => {
+			measures++;
+			return measure();
+		};
+
+		// Interleave conversions with style writes, as a presize loop does.
+		const full = { col_start: 0, col_end: 1, row_start: 0, row_end: 1 };
+		const snapshot = layout.measure();
+		const before = snapshot.realCoordinates(full);
+		for (const child of Array.from(layout.children) as HTMLElement[]) {
+			snapshot.realCoordinates(full);
+			child.style.minWidth = "1px";
+		}
+
+		const snapshot_measures = measures;
+		layout.style.bottom = "150px";
+		const stale = snapshot.realCoordinates(full);
+		const live = layout.realCoordinates(full);
+		return {
+			snapshot_measures,
+			beforeHeight: before.height,
+			staleHeight: stale.height,
+			liveHeight: live.height,
+			children: layout.children.length,
+		};
+	});
+
+	expect(result).not.toBeNull();
+	// biome-ignore lint/style/noNonNullAssertion: playwright expectation
+	expect(result!.children).toBeGreaterThan(1);
+	// biome-ignore lint/style/noNonNullAssertion: playwright expectation
+	expect(result!.snapshot_measures).toBe(1);
+	// biome-ignore lint/style/noNonNullAssertion: playwright expectation
+	expect(result!.staleHeight).toBe(result!.beforeHeight);
+	// biome-ignore lint/style/noNonNullAssertion: playwright expectation
+	expect(result!.beforeHeight - result!.liveHeight).toBeCloseTo(150, 0);
+});

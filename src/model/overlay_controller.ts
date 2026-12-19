@@ -11,7 +11,7 @@
 
 import type {
 	Layout,
-	LayoutChangeSource,
+	LayoutUpdateSource,
 	LayoutPath,
 	OverlayMode,
 } from "../core/types.ts";
@@ -34,7 +34,7 @@ export interface OverlayHost {
 		event: { clientX: number; clientY: number },
 		recalculate: boolean,
 	): [number, number, DOMRect, CSSStyleDeclaration];
-	commit(layout: Layout, source?: LayoutChangeSource): Promise<void>;
+	commit(layout: Layout, source: LayoutUpdateSource | null): Promise<void>;
 	querySelector(selectors: string): Element | null;
 	dispatchEvent(event: Event): boolean;
 }
@@ -120,7 +120,7 @@ export class OverlayController {
 			overlay,
 		);
 
-		const event_name = `${host.physics.CUSTOM_EVENT_NAME_PREFIX}-before-update`;
+		const event_name = `${host.physics.CUSTOM_EVENT_NAME_PREFIX}-preview`;
 		const custom_event = new CustomEvent<Layout>(event_name, {
 			detail: panel,
 		});
@@ -143,7 +143,7 @@ export class OverlayController {
 		const drag_element = host.querySelector(query);
 
 		let new_layout = host.panel;
-		let source: LayoutChangeSource | undefined;
+		let source: LayoutUpdateSource | null = null;
 		if (event !== null) {
 			const panel = remove_child(host.panel, slot);
 			const [col, row, box] = host.relativeCoordinates(event, false);

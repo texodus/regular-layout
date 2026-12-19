@@ -12,6 +12,12 @@
 import { DEFAULT_PHYSICS } from "../core/constants";
 import type { LayoutPath, ViewWindow } from "../core/types";
 
+/** The host padding {@link viewWindowToLocalRect} insets by. */
+export type Padding = Pick<
+	CSSStyleDeclaration,
+	"paddingLeft" | "paddingTop" | "paddingRight" | "paddingBottom"
+>;
+
 /**
  * Converts a {@link ViewWindow} to element-relative pixel coordinates,
  * accounting for padding and optionally CSS `gap` and child `margin`.
@@ -25,7 +31,7 @@ import type { LayoutPath, ViewWindow } from "../core/types";
 export function viewWindowToLocalRect(
 	window: ViewWindow,
 	box: DOMRect,
-	style: CSSStyleDeclaration,
+	style: Padding,
 	margin?: CSSStyleDeclaration,
 ): { x: number; y: number; width: number; height: number } {
 	const paddingLeft = parseFloat(style.paddingLeft);
