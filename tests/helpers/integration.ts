@@ -114,3 +114,39 @@ export async function getLayoutBounds(page: Page): Promise<{
 		};
 	});
 }
+
+/**
+ * Moves the mouse with no buttons pressed, even mid-drag, which `page.mouse`
+ * cannot do.
+ */
+export async function hoverMouse(
+	page: Page,
+	x: number,
+	y: number,
+): Promise<void> {
+	const cdp = await page.context().newCDPSession(page);
+	await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+	await cdp.detach();
+}
+
+/**
+ * Releases the mouse just after a move with no buttons pressed, as Chrome
+ * sometimes does, which ends any pointer capture before `pointerup`.
+ */
+export async function releaseMouseAfterHover(
+	page: Page,
+	x: number,
+	y: number,
+): Promise<void> {
+	await hoverMouse(page, x, y);
+	const cdp = await page.context().newCDPSession(page);
+	await cdp.send("Input.dispatchMouseEvent", {
+		type: "mouseReleased",
+		x,
+		y,
+		button: "left",
+		clickCount: 1,
+	});
+
+	await cdp.detach();
+}

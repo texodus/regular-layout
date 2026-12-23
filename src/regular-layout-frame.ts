@@ -126,7 +126,8 @@ export class RegularLayoutFrame extends HTMLElement {
 		this.addEventListener("pointermove", this.onPointerMove);
 		this.addEventListener("pointerup", this.onPointerUp);
 		this.addEventListener("pointercancel", this.onPointerCancel);
-		this.addEventListener("lostpointercapture", this.onPointerCancel);
+		this.addEventListener("lostpointercapture", this.onPointerLost);
+		this.addEventListener("pointerleave", this.onPointerLost);
 		this._layout.addEventListener("regular-layout-update", this.onUpdate);
 		this._layout.addEventListener("regular-layout-preview", this.onPreview);
 	}
@@ -139,7 +140,8 @@ export class RegularLayoutFrame extends HTMLElement {
 		this.removeEventListener("pointermove", this.onPointerMove);
 		this.removeEventListener("pointerup", this.onPointerUp);
 		this.removeEventListener("pointercancel", this.onPointerCancel);
-		this.removeEventListener("lostpointercapture", this.onPointerCancel);
+		this.removeEventListener("lostpointercapture", this.onPointerLost);
+		this.removeEventListener("pointerleave", this.onPointerLost);
 		this._layout.removeEventListener("regular-layout-update", this.onUpdate);
 		this._layout.removeEventListener("regular-layout-preview", this.onPreview);
 	}
@@ -194,17 +196,27 @@ export class RegularLayoutFrame extends HTMLElement {
 	};
 
 	/**
-	 * Abandons an in-progress drag, restoring the pre-drag layout. Handles
-	 * both `pointercancel` (e.g. the browser claimed a touch gesture) and
-	 * `lostpointercapture` without a preceding `pointerup` (capture released
-	 * or stolen elsewhere). After a drop, `onPointerUp` has already cleared
-	 * `_drag`, so the trailing `lostpointercapture` is a no-op.
+	 * Abandons an in-progress drag, restoring the pre-drag layout, e.g. when
+	 * the browser claims a touch gesture.
 	 */
 	private onPointerCancel = (_: PointerEvent): void => {
 		const drag = this._drag;
 		this._drag = null;
 		if (drag?.moved) {
 			this._layout.clearOverlayState(null, drag.path);
+		}
+	};
+
+	/**
+	 * Chrome may end the capture just before `pointerup`, which this element
+	 * then misses, so losing the pointer with no buttons pressed is a release.
+	 * After a drop `_drag` is already cleared, so this is a no-op.
+	 */
+	private onPointerLost = (event: PointerEvent): void => {
+		if (event.buttons === 0) {
+			this.onPointerUp(event);
+		} else {
+			this.onPointerCancel(event);
 		}
 	};
 

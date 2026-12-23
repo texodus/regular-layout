@@ -13,7 +13,12 @@ import { expect, test } from "../helpers/coverage.ts";
 import type { Page } from "@playwright/test";
 import type { Layout } from "../../dist/index.js";
 import { LAYOUTS } from "../helpers/fixtures.ts";
-import { saveLayout, setupLayout } from "../helpers/integration.ts";
+import {
+	hoverMouse,
+	releaseMouseAfterHover,
+	saveLayout,
+	setupLayout,
+} from "../helpers/integration.ts";
 
 type Point = { x: number; y: number };
 
@@ -149,6 +154,33 @@ test("losing pointer capture during a divider drag discards its preview", async 
 
 	await page.mouse.up();
 	expect(await sizes(page)).toEqual(sizes_before);
+});
+
+test("losing pointer capture with no buttons pressed commits a divider drag", async ({
+	page,
+}) => {
+	const divider = await setup(page);
+	const [before] = await sizes(page);
+	await startMouseDrag(page, divider, 150);
+	await releaseMouseAfterHover(page, divider.x + 150, divider.y);
+	await expect.poll(async () => (await sizes(page))[0]).toBeGreaterThan(before);
+});
+
+test("a divider drag released before its capture takes effect does not resume on hover", async ({
+	page,
+}) => {
+	const divider = await setup(page);
+	const before = await width(page);
+	await page.mouse.move(divider.x, divider.y);
+	await page.mouse.down();
+
+	// Above the layout, which therefore never receives the `pointerup`.
+	await releaseMouseAfterHover(page, divider.x + 100, 2);
+	await expect.poll(() => width(page)).toBeGreaterThan(before + 90);
+	const resized = await width(page);
+	await hoverMouse(page, divider.x - 100, divider.y);
+	await page.waitForTimeout(100);
+	expect(await width(page)).toBe(resized);
 });
 
 test("a pointercancel for another pointer does not abort a divider drag", async ({

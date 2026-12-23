@@ -182,7 +182,8 @@ export class RegularLayout extends HTMLElement {
 		this.addEventListener("pointerup", this.onPointerUp);
 		this.addEventListener("pointermove", this.onPointerMove);
 		this.addEventListener("pointercancel", this.onPointerCancel);
-		this.addEventListener("lostpointercapture", this.onPointerCancel);
+		this.addEventListener("lostpointercapture", this.onPointerLost);
+		this.addEventListener("pointerleave", this.onPointerLost);
 		this.update_touch_listener();
 	}
 
@@ -193,7 +194,8 @@ export class RegularLayout extends HTMLElement {
 		this.removeEventListener("pointerup", this.onPointerUp);
 		this.removeEventListener("pointermove", this.onPointerMove);
 		this.removeEventListener("pointercancel", this.onPointerCancel);
-		this.removeEventListener("lostpointercapture", this.onPointerCancel);
+		this.removeEventListener("lostpointercapture", this.onPointerLost);
+		this.removeEventListener("pointerleave", this.onPointerLost);
 		this.update_touch_listener();
 	}
 
@@ -762,15 +764,26 @@ export class RegularLayout extends HTMLElement {
 	};
 
 	/**
-	 * Abandons an in-progress divider drag, discarding its preview. Handles
-	 * both `pointercancel` and `lostpointercapture` without a preceding
-	 * `pointerup`. Ignores other pointers, since these events also bubble up
-	 * from children (e.g. a frame's tab drag).
+	 * Abandons an in-progress divider drag, discarding its preview. Ignores
+	 * other pointers, since these events also bubble up from children (e.g. a
+	 * frame's tab drag).
 	 */
 	private onPointerCancel = async (event: PointerEvent) => {
 		if (this._drag_target?.[3] === event.pointerId) {
 			this._drag_target = undefined;
 			await this.commit(this._intended);
+		}
+	};
+
+	/**
+	 * Chrome may end the capture just before `pointerup`, which this element
+	 * then misses, so losing the pointer with no buttons pressed is a release.
+	 */
+	private onPointerLost = async (event: PointerEvent) => {
+		if (event.buttons !== 0) {
+			await this.onPointerCancel(event);
+		} else if (this._drag_target?.[3] === event.pointerId) {
+			await this.onPointerUp(event);
 		}
 	};
 

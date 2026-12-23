@@ -15,6 +15,8 @@ import type { Layout } from "../../dist/index.js";
 import { LAYOUTS } from "../helpers/fixtures.ts";
 import {
 	getLayoutBounds,
+	hoverMouse,
+	releaseMouseAfterHover,
 	saveLayout,
 	setupLayout,
 } from "../helpers/integration.ts";
@@ -258,6 +260,38 @@ test("a completed mouse drag is not reverted by the trailing lostpointercapture"
 	await expect(
 		page.locator('regular-layout-frame[name="AAA"]'),
 	).not.toHaveClass(/\boverlay\b/);
+});
+
+test("losing pointer capture with no buttons pressed drops the panel", async ({
+	page,
+}) => {
+	await setup(page, LAYOUTS.THREE_HORIZONTAL);
+	const to = await startMouseDrag(page, "AAA");
+	await releaseMouseAfterHover(page, to.x, to.y);
+	await expect
+		.poll(async () => await saveLayout(page))
+		.toMatchObject(AFTER_DROP_AT_RIGHT_EDGE);
+
+	await expect(
+		page.locator('regular-layout-frame[name="AAA"]'),
+	).not.toHaveClass(/\boverlay\b/);
+});
+
+test("a tab drag released before its capture takes effect does not resume on hover", async ({
+	page,
+}) => {
+	const before = await setup(page, LAYOUTS.THREE_HORIZONTAL);
+	await recordPointerEvents(page, "AAA");
+	const from = await tabCenter(page, "AAA");
+	const to = await rightEdge(page);
+	await page.mouse.move(from.x, from.y);
+	await page.mouse.down();
+	await releaseMouseAfterHover(page, to.x, to.y);
+	await hoverMouse(page, from.x, from.y);
+	await hoverMouse(page, from.x + 30, from.y);
+	await page.waitForTimeout(100);
+	expect(await pointerLog(page)).not.toContain("preview");
+	expect(await saveLayout(page)).toEqual(before);
 });
 
 test.describe("touch", () => {
